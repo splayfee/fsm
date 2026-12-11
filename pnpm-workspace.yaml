@@ -1,2 +1,5 @@
 allowBuilds:
   esbuild: true
+overrides:
+  # typescript-eslint 8.73+ moves to minimatch 11 but needs a TypeScript 7.1 prerelease; until 7.1 is stable, stay on 8.72 and take the patched minimatch.
+  '@typescript-eslint/typescript-estree>minimatch': ^11.0.8
