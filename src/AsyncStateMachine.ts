@@ -9,18 +9,14 @@ import AsyncState, {
   TExitActionAsyncFn
 } from './AsyncState';
 import AsyncTransition from './AsyncTransition';
-import kebabCase from './kebabCase';
 import StateMachineError from './StateMachineError';
 import { IValidationResult, toDot, toMermaid, validateGraph } from './graph';
-import { ID_DERIVED, TRIGGER_INTERNAL } from './internal';
+import { TRIGGER_INTERNAL, checkMachineOptions } from './internal';
 import {
-  IMachineOptions,
   IRestoreOptions,
   IStateMachineSnapshot,
   ITransitionOptions,
-  TTriggerOptions,
-  isGlobal,
-  isProduction
+  ITriggerOptions
 } from './types';
 
 /** Describes a completed state change. Passed to every `onTransition` listener. */
@@ -43,12 +39,14 @@ export type TAsyncTransitionListenerFn<
   TTriggerId extends string = string
 > = (event: IAsyncTransitionEvent<TContext, TStateId, TTriggerId>) => void;
 
-/** Options for a new `AsyncStateMachine`: machine-level actions plus behavior options. */
+/** Options for a new `AsyncStateMachine`. All are optional. */
 export interface IAsyncStateMachineOptions<
   TContext = unknown,
   TStateId extends string = string,
   TTriggerId extends string = string
-> extends IMachineOptions {
+> {
+  /** An object passed to every state and machine action. */
+  context?: TContext;
   /** Fires after the state's own entry action whenever any state is entered. */
   entryAction?: TEntryActionAsyncFn<TContext, TStateId, TTriggerId>;
   /** Fires after the state's own exit action whenever any state is exited. Can block the exit. */
@@ -75,51 +73,23 @@ export default class AsyncStateMachine<
 > {
   /**
    * Instantiates a new state machine.
-   * @param name A unique identifier for this state machine.
-   * @param context An optional context that will automatically be sent to every state action.
-   * @param entryAction An optional action that fires whenever any state is entered.
-   * @param exitAction An optional action that fires whenever any state is exited. Can block the exit.
-   * @param options Optional behavior options.
+   * @param name A name for this state machine, shown in diagrams and error messages.
+   * @param options The context passed to every action, and machine-level entry and exit actions.
    */
   public constructor(
     name: string,
-    context?: TContext,
-    entryAction?: TEntryActionAsyncFn<TContext, TStateId, TTriggerId>,
-    exitAction?: TExitActionAsyncFn<TContext, TStateId, TTriggerId>,
-    options?: IMachineOptions
-  );
-  /**
-   * Instantiates a new state machine.
-   * @param name A unique identifier for this state machine.
-   * @param context A context that will automatically be sent to every state action.
-   * @param options Machine-level actions and behavior options.
-   */
-  public constructor(
-    name: string,
-    context: TContext | undefined,
-    options: IAsyncStateMachineOptions<TContext, TStateId, TTriggerId>
+    options?: IAsyncStateMachineOptions<TContext, TStateId, TTriggerId>
   );
   public constructor(
     name: string,
-    context?: TContext,
-    entryActionOrOptions?:
-      | TEntryActionAsyncFn<TContext, TStateId, TTriggerId>
-      | IAsyncStateMachineOptions<TContext, TStateId, TTriggerId>,
-    exitAction?: TExitActionAsyncFn<TContext, TStateId, TTriggerId>,
-    options?: IMachineOptions
+    options: IAsyncStateMachineOptions<TContext, TStateId, TTriggerId> = {},
+    ...extra: unknown[]
   ) {
-    let resolved: IAsyncStateMachineOptions<TContext, TStateId, TTriggerId>;
-    if (typeof entryActionOrOptions === 'object' && entryActionOrOptions !== null) {
-      resolved = entryActionOrOptions;
-    } else {
-      resolved = { ...options, entryAction: entryActionOrOptions, exitAction };
-    }
+    checkMachineOptions(name, options, extra);
     this._name = name;
-    this._context = context;
-    this._entryAction = resolved.entryAction;
-    this._exitAction = resolved.exitAction;
-    this._globalFallback = resolved.globalFallback ?? false;
-    this._warnOnIdChange = resolved.warnOnIdChange ?? true;
+    this._context = options.context;
+    this._entryAction = options.entryAction;
+    this._exitAction = options.exitAction;
   }
 
   /**
@@ -145,20 +115,14 @@ export default class AsyncStateMachine<
   /** Fires when this state attempts to exit. Can be blocked. */
   private _exitAction?: TExitActionAsyncFn<TContext, TStateId, TTriggerId>;
 
-  /** Whether a trigger with no local transition falls back to a global one. */
-  private _globalFallback: boolean;
-
-  /** Whether to warn when a derived state id differs from the state's name. */
-  private _warnOnIdChange: boolean;
-
-  /** A unique identifier for this state machine. */
+  /** This state machine's name. */
   private _name: string;
 
   /** An optional context that will automatically be sent to every state action. */
   private _context?: TContext;
 
   /** A collection of all possible global machine transitions between states. */
-  private _transitions = new Map<string, AsyncTransition<TContext, TStateId, TTriggerId>>();
+  private _transitions = new Map<TTriggerId, AsyncTransition<TContext, TStateId, TTriggerId>>();
 
   /** A collection of all possible states for this state machine. */
   private _states = new Map<TStateId, AsyncState<TContext, TStateId, TTriggerId>>();
@@ -210,10 +174,14 @@ export default class AsyncStateMachine<
   /**
    * Validates and runs (or queues) a trigger.
    * @param triggerId A unique identifier for the trigger.
-   * @param sendGlobal Whether the trigger targets a global transition.
+   * @param options The options passed to `trigger()`.
    * @param internal Whether the trigger was raised from inside a state action.
    */
-  private _trigger(triggerId: TTriggerId, sendGlobal: boolean, internal: boolean): Promise<void> {
+  private _trigger(
+    triggerId: TTriggerId,
+    options: ITriggerOptions | undefined,
+    internal: boolean
+  ): Promise<void> {
     this._assertCanTrigger(triggerId);
     return this._run(
       async (): Promise<void> => {
@@ -221,7 +189,7 @@ export default class AsyncStateMachine<
         this._assertCanTrigger(triggerId);
         // Resolved when the trigger runs, not when it was queued, so a trigger queued from an exit
         // action applies to the state being entered.
-        await this._transitionHandler(triggerId, sendGlobal);
+        await this._transitionHandler(triggerId, options);
       },
       internal,
       triggerId
@@ -253,7 +221,7 @@ export default class AsyncStateMachine<
     return state;
   }
 
-  /** A unique identifier for this state machine. */
+  /** This state machine's name, shown in diagrams and error messages. */
   public get name(): string {
     return this._name;
   }
@@ -264,11 +232,6 @@ export default class AsyncStateMachine<
    */
   public get busy(): boolean {
     return this._busy;
-  }
-
-  /** An identifier for this state machine. Not guaranteed unique. Format is kebab case and derived from the state machine's name. */
-  public get id(): string {
-    return kebabCase(this.name);
   }
 
   /** Flag that indicates whether the state machine is in a completed state. */
@@ -302,9 +265,9 @@ export default class AsyncStateMachine<
     return this._states;
   }
 
-  /** Returns the global transitions registered with this state machine, keyed by kebab-cased trigger id. */
+  /** Returns the global transitions registered with this state machine, keyed by trigger id. */
   public get globalTransitions(): ReadonlyMap<
-    string,
+    TTriggerId,
     AsyncTransition<TContext, TStateId, TTriggerId>
   > {
     return this._transitions;
@@ -387,56 +350,39 @@ export default class AsyncStateMachine<
   }
 
   /**
-   * Converts a trigger id into the key used to look up the transition.
-   * @param triggerId A unique identifier for the trigger.
-   * @param sendGlobal Whether the trigger targets a global transition.
-   */
-  private _resolveTriggerId(triggerId: string, sendGlobal: boolean): string {
-    if (!sendGlobal && this._currentState) {
-      return `${this._currentState.id}:${kebabCase(triggerId)}`;
-    }
-    return triggerId;
-  }
-
-  /**
-   * Finds the transition for a trigger: a local transition on the current state first, then a
-   * global transition. With `globalFallback`, a local trigger that matches nothing falls back to
-   * the global transition with the same id.
-   * @param triggerId The trigger id as passed by the caller.
-   * @param sendGlobal Whether the trigger targets a global transition.
+   * Finds the transition for a trigger: the current state's own transition if it has one,
+   * otherwise the global transition with the same id.
+   * @param triggerId The trigger id.
+   * @param options `{ global: true }` considers only global transitions.
    */
   private _findTransition(
-    triggerId: string,
-    sendGlobal: boolean
+    triggerId: TTriggerId,
+    options?: ITriggerOptions
   ): AsyncTransition<TContext, TStateId, TTriggerId> | undefined {
-    const resolvedTriggerId = this._resolveTriggerId(triggerId, sendGlobal);
-    const transition =
-      this._currentState?.getTransition(resolvedTriggerId) ??
-      this._transitions.get(kebabCase(resolvedTriggerId));
-    if (transition || sendGlobal || !this._globalFallback) {
-      return transition;
-    }
-    return this._transitions.get(kebabCase(triggerId));
+    const local = options?.global ? undefined : this._currentState?.getTransition(triggerId);
+    return local ?? this._transitions.get(triggerId);
   }
 
   /**
    * This method handles all transitions from state to state. It receives a message used to determine which transition to execute.
-   * @param triggerId The trigger id as passed by the caller.
-   * @param sendGlobal Whether the trigger targets a global transition.
+   * @param triggerId The trigger id.
+   * @param options The options passed to `trigger()`.
    */
-  private async _transitionHandler(triggerId: TTriggerId, sendGlobal: boolean): Promise<void> {
-    const transition = this._findTransition(triggerId, sendGlobal);
+  private async _transitionHandler(
+    triggerId: TTriggerId,
+    options?: ITriggerOptions
+  ): Promise<void> {
+    const transition = this._findTransition(triggerId, options);
     if (!transition) {
-      const resolvedTriggerId = this._resolveTriggerId(triggerId, sendGlobal);
-      this.throwError(`Invalid Transition - triggerId: ${resolvedTriggerId}.`, resolvedTriggerId);
-    } else {
-      return this._changeState(transition.targetState, triggerId, transition.reenter);
+      const scope = options?.global ? '' : `${this._currentState!.id}:`;
+      this.throwError(`Invalid Transition - triggerId: ${scope}${triggerId}.`, triggerId);
     }
+    await this._changeState(transition.targetState, triggerId, transition.reenter);
   }
 
   /**
    * Adds a new state to the state machine.
-   * @param state A new state instance.
+   * @param state A new state instance that was constructed for this machine.
    */
   public addState(state: AsyncState<TContext, TStateId, TTriggerId>): void {
     if (this._states.has(state.id)) {
@@ -445,31 +391,18 @@ export default class AsyncStateMachine<
     if (this.started) {
       this.throwError('Cannot add a state once the machine has started.');
     }
-    this._warnIfIdChanged(state);
+    if (state.stateMachine !== this) {
+      this.throwError(
+        `State (${state.name}) belongs to a different state machine (${state.stateMachine.name}).`
+      );
+    }
     this._states.set(state.id, state);
   }
 
-  /** Warns, once per machine, about a state whose derived id differs from its name. */
-  private _warnIfIdChanged(state: AsyncState<TContext, TStateId, TTriggerId>): void {
-    if (!this._warnOnIdChange || !state[ID_DERIVED] || state.id === state.name) {
-      return;
-    }
-    this._warnOnIdChange = false;
-    if (!isProduction()) {
-      console.warn(
-        `State Machine (${this._name}) - State "${state.name}" has id "${state.id}". ` +
-          'Ids are kebab-cased from names: compare against state.id, or pass an explicit { id } ' +
-          'to createState(). Set warnOnIdChange: false to silence this warning.'
-      );
-    }
-  }
-
   /**
-   * Adds a global transition from the current state to some new state. Global transitions can
-   * bypass local state transition restrictions and eliminate the need to register a transition
-   * with each local state. Send them with `trigger(id, { global: true })`, or create the machine
-   * with `globalFallback: true` so a plain `trigger(id)` falls back to them.
-   * @param triggerId A unique identifier for the trigger.
+   * Adds a transition that applies in every state. `trigger(id)` uses the current state's own
+   * transition for that id if it has one, and otherwise this one.
+   * @param triggerId The trigger id that fires this transition, matched exactly.
    * @param targetState The target state.
    * @param options Optional transition options. `{ reenter: true }` allows the trigger to fire
    * while the machine is already in `targetState`, re-entering it.
@@ -480,7 +413,10 @@ export default class AsyncStateMachine<
     options?: ITransitionOptions
   ): void {
     if (this.started) {
-      this.throwError('Cannot add a transition once the machine has started.');
+      this.throwError('Cannot add a transition once the machine has started.', triggerId);
+    }
+    if (this._transitions.has(triggerId)) {
+      this.throwError(`Global transition exists: ${triggerId}.`, triggerId);
     }
     if (targetState.stateMachine !== this) {
       this.throwError(
@@ -489,7 +425,7 @@ export default class AsyncStateMachine<
       );
     }
     this._transitions.set(
-      kebabCase(triggerId),
+      triggerId,
       new AsyncTransition<TContext, TStateId, TTriggerId>(triggerId, targetState, options)
     );
   }
@@ -500,14 +436,13 @@ export default class AsyncStateMachine<
    * blocked by an exit action. The busy flag is not considered: while busy, an external
    * `trigger()` is rejected, but an internal one is queued.
    * @param triggerId A unique identifier for the trigger.
-   * @param options `{ global: true }` (or the legacy `true`) checks for a global transition
-   * rather than a state-specific one.
+   * @param options `{ global: true }` considers only global transitions.
    */
-  public canTrigger(triggerId: TTriggerId, options?: TTriggerOptions): boolean {
+  public canTrigger(triggerId: TTriggerId, options?: ITriggerOptions): boolean {
     if (!this.started || this.isComplete) {
       return false;
     }
-    const transition = this._findTransition(triggerId, isGlobal(options));
+    const transition = this._findTransition(triggerId, options);
     return (
       transition !== undefined &&
       (transition.reenter || transition.targetState !== this._currentState)
@@ -516,7 +451,7 @@ export default class AsyncStateMachine<
 
   /**
    * Creates a new state and adds it to this state machine. States can be created and added manually as well.
-   * @param name A unique name for the new state. Its kebab-cased form is the state's id.
+   * @param name A unique name for the new state. Also its id, exactly as written.
    * @param isComplete Boolean that indicates whether the state is a completed state.
    * @param entryAction An optional action that fires whenever the state machine enters this state.
    * @param exitAction An optional action that fires whenever the state machine exits this state.
@@ -530,7 +465,7 @@ export default class AsyncStateMachine<
   ): AsyncState<TContext, TStateId, TTriggerId>;
   /**
    * Creates a new state and adds it to this state machine.
-   * @param name A descriptive name for the new state. Its kebab-cased form is the state's id.
+   * @param name A unique name for the new state. Also its id, exactly as written.
    * @param options Completion flag and entry/exit actions.
    * @returns The newly created state.
    */
@@ -539,9 +474,9 @@ export default class AsyncStateMachine<
     options?: Omit<ICreateAsyncStateOptions<TContext, TStateId, TTriggerId>, 'id'>
   ): AsyncState<TContext, TStateId, TTriggerId>;
   /**
-   * Creates a new state with an explicit id and adds it to this state machine.
-   * @param name A descriptive name for the new state.
-   * @param options The state's `id` (used as-is), completion flag and entry/exit actions.
+   * Creates a new state whose id differs from its name and adds it to this state machine.
+   * @param name A descriptive name for the new state, for display.
+   * @param options The state's `id`, completion flag and entry/exit actions.
    * @returns The newly created state.
    */
   public createState(
@@ -582,13 +517,12 @@ export default class AsyncStateMachine<
   }
 
   /**
-   * Returns the state corresponding to the requested unique identifier. An exact id match wins;
-   * otherwise the id is kebab-cased, so a state's name also finds it.
-   * @param id A unique identifier for the state.
-   * @returns The state corresponding to the id, or undefined if one is not found.
+   * Returns the state with this id.
+   * @param id The state id, matched exactly.
+   * @returns The state, or undefined if there is none with this id.
    */
   public getStateById(id: TStateId): AsyncState<TContext, TStateId, TTriggerId> | undefined {
-    return this._states.get(id) ?? this._states.get(kebabCase(id) as TStateId);
+    return this._states.get(id);
   }
 
   /**
@@ -634,8 +568,8 @@ export default class AsyncStateMachine<
       startState = this._states.values().next().value!;
     }
 
-    // If the startState is missing.
-    if (startState && !this._states.has(startState.id)) {
+    // Compared by identity: another machine's state may have the same id.
+    if (this._states.get(startState.id) !== startState) {
       this.throwError(`Start state (${startState.name}) is not part of this machine.`);
     }
 
@@ -764,20 +698,19 @@ export default class AsyncStateMachine<
    * Emits a new trigger message which causes the state machine to transition to a new state.
    * Rejects while the machine is busy; from inside a state action use `state.triggerInternal()`.
    * @param triggerId A unique identifier for the trigger.
-   * @param options `{ global: true }` (or the legacy `true`) sends a global transition rather
-   * than a state-specific one.
+   * @param options `{ global: true }` skips the current state's own transitions and uses the global one.
    */
-  public async trigger(triggerId: TTriggerId, options?: TTriggerOptions): Promise<void> {
-    return this._trigger(triggerId, isGlobal(options), false);
+  public async trigger(triggerId: TTriggerId, options?: ITriggerOptions): Promise<void> {
+    return this._trigger(triggerId, options, false);
   }
 
   /**
    * Queues a trigger raised from inside a state action. Library-private: reachable only through
    * `AsyncState.triggerInternal()`, because the key is not exported from the package.
    * @param triggerId A unique identifier for the trigger.
-   * @param options `{ global: true }` (or the legacy `true`) sends a global transition.
+   * @param options `{ global: true }` skips the current state's own transitions and uses the global one.
    */
-  public async [TRIGGER_INTERNAL](triggerId: TTriggerId, options?: TTriggerOptions): Promise<void> {
-    return this._trigger(triggerId, isGlobal(options), true);
+  public async [TRIGGER_INTERNAL](triggerId: TTriggerId, options?: ITriggerOptions): Promise<void> {
+    return this._trigger(triggerId, options, true);
   }
 }

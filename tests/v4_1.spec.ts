@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   AsyncState,
@@ -10,11 +10,6 @@ import {
   StateMachineError
 } from '../src/index';
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-});
-
 describe('1. typed states and triggers', () => {
   type S = 'idle' | 'choosing-tile' | 'done';
   type T = 'pick' | 'back' | 'finish';
@@ -23,7 +18,7 @@ describe('1. typed states and triggers', () => {
   }
 
   it('accepts the declared ids and rejects others at compile time', () => {
-    const m = new StateMachine<ICtx, S, T>('composer', { picks: 0 });
+    const m = new StateMachine<ICtx, S, T>('composer', { context: { picks: 0 } });
     const idle = m.createState('idle');
     const choosing = m.createState('choosing-tile', {
       entryAction: (state, ctx): void => {
@@ -90,7 +85,7 @@ describe('1. typed states and triggers', () => {
 
 describe('2a. explicit state ids', () => {
   it('uses the id as-is and keeps the name for display', () => {
-    const m = new StateMachine('m', undefined, undefined, undefined, { warnOnIdChange: false });
+    const m = new StateMachine('m');
     const s = m.createState('choosing tile', { id: 'choosingTile' });
     expect(s.id).toBe('choosingTile');
     expect(s.name).toBe('choosing tile');
@@ -103,17 +98,10 @@ describe('2a. explicit state ids', () => {
     const a = m.createState('A', { id: 'stateA' });
     const b = m.createState('B', { id: 'stateB', isComplete: true });
     a.addTransition('go', b);
-    expect([...a.transitions.keys()]).toEqual(['stateA:go']);
+    expect([...a.transitions.keys()]).toEqual(['go']);
     m.start();
     m.trigger('go');
     expect(m.currentState).toBe(b);
-  });
-
-  it('still finds kebab-derived ids by name', () => {
-    const m = new StateMachine('m', undefined, undefined, undefined, { warnOnIdChange: false });
-    const s = m.createState('My State');
-    expect(m.getStateById('My State')).toBe(s);
-    expect(m.getStateById('my-state')).toBe(s);
   });
 
   it('rejects an empty or non-string id', () => {
@@ -140,153 +128,6 @@ describe('2a. explicit state ids', () => {
     m.addState(s);
     expect(s.isComplete).toBe(true);
     expect(s.id).toBe('final');
-  });
-});
-
-describe('2b. warning when a derived id differs from the name', () => {
-  it('warns once per machine', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
-      return undefined;
-    });
-    const m = new StateMachine('m');
-    m.createState('choosing tile');
-    m.createState('Other State');
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('"choosing tile" has id "choosing-tile"');
-  });
-
-  it('does not warn when the id equals the name or was given explicitly', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
-      return undefined;
-    });
-    const m = new AsyncStateMachine('m');
-    m.createState('already-kebab');
-    m.createState('Explicit Name', { id: 'explicit-name' });
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('can be disabled', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
-      return undefined;
-    });
-    new StateMachine('m', undefined, { warnOnIdChange: false }).createState('My State');
-    new AsyncStateMachine('m', undefined, { warnOnIdChange: false }).createState('My State');
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('is silent in production', () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
-      return undefined;
-    });
-    new StateMachine('m').createState('My State');
-    new AsyncStateMachine('m').createState('My State');
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('warns for the async machine too', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
-      return undefined;
-    });
-    new AsyncStateMachine('m').createState('My State');
-    expect(warn).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('3. clearer global transitions', () => {
-  function build(globalFallback?: boolean): {
-    m: StateMachine;
-    idle: State;
-    busy: State;
-  } {
-    const m = new StateMachine<unknown>('m', undefined, { globalFallback });
-    const idle = m.createState('idle');
-    const busy = m.createState('busy');
-    idle.addTransition('work', busy);
-    m.addGlobalTransition('done', idle);
-    return { m, idle, busy };
-  }
-
-  it('accepts { global: true } alongside the boolean', () => {
-    const { m, idle } = build();
-    m.start();
-    m.trigger('work');
-    expect(m.canTrigger('done')).toBe(false);
-    expect(m.canTrigger('done', { global: true })).toBe(true);
-    expect(m.canTrigger('done', true)).toBe(true);
-    expect(() => {
-      return m.trigger('done');
-    }).toThrow('Invalid Transition');
-    m.trigger('done', { global: true });
-    expect(m.currentState).toBe(idle);
-  });
-
-  it('accepts { global: true } from state.trigger()', () => {
-    const { m, idle, busy } = build();
-    busy.entryAction = (state): void => {
-      state.trigger('done', { global: true });
-    };
-    m.start();
-    m.trigger('work');
-    expect(m.currentState).toBe(idle);
-  });
-
-  it('globalFallback makes a plain trigger fall back to the global transition', () => {
-    const { m, idle } = build(true);
-    m.start();
-    m.trigger('work');
-    expect(m.canTrigger('done')).toBe(true);
-    m.trigger('done');
-    expect(m.currentState).toBe(idle);
-  });
-
-  it('globalFallback prefers a local transition with the same id', () => {
-    const m = new StateMachine('m', undefined, { globalFallback: true });
-    const a = m.createState('a');
-    const b = m.createState('b');
-    const c = m.createState('c');
-    a.addTransition('next', b);
-    m.addGlobalTransition('next', c);
-    m.start(a);
-    m.trigger('next');
-    expect(m.currentState).toBe(b);
-  });
-
-  it('globalFallback still throws when nothing matches', () => {
-    const { m } = build(true);
-    m.start();
-    expect(() => {
-      return m.trigger('missing');
-    }).toThrow('Invalid Transition - triggerId: idle:missing.');
-    expect(m.canTrigger('missing')).toBe(false);
-  });
-
-  it('works on the async machine', async () => {
-    const m = new AsyncStateMachine('m', undefined, { globalFallback: true });
-    const idle = m.createState('idle');
-    const busy = m.createState('busy', {
-      entryAction: async (state): Promise<void> => {
-        await state.triggerInternal('done');
-      }
-    });
-    idle.addTransition('work', busy);
-    m.addGlobalTransition('done', idle);
-    await m.start();
-    await m.trigger('work');
-    expect(m.currentState).toBe(idle);
-    expect(m.previousState).toBe(busy);
-    expect(m.canTrigger('done', { global: true })).toBe(false); // targets the current state
-  });
-
-  it('async machine accepts { global: true } without fallback', async () => {
-    const m = new AsyncStateMachine('m');
-    const a = m.createState('a');
-    const b = m.createState('b', true);
-    m.addGlobalTransition('end', b);
-    await m.start(a);
-    await expect(m.trigger('end')).rejects.toThrow('Invalid Transition');
-    await m.trigger('end', { global: true });
-    expect(m.currentState).toBe(b);
   });
 });
 
@@ -381,7 +222,7 @@ describe('4. opt-in self-transitions', () => {
       }
     });
     s.addTransition('again', s, { reenter: true });
-    expect(s.transitions.get('loop:again')?.reenter).toBe(true);
+    expect(s.transitions.get('again')?.reenter).toBe(true);
     await m.start();
     expect(count).toBe(3);
     expect(m.canTrigger('again')).toBe(true);
@@ -396,7 +237,8 @@ describe('5. typed, required context', () => {
 
   it('passes the context as a required parameter', () => {
     const ctx: ICtx = { count: 0 };
-    const m = new StateMachine<ICtx>('m', ctx, {
+    const m = new StateMachine<ICtx>('m', {
+      context: ctx,
       entryAction: (state, c): void => {
         c.count += 10; // no optional chaining needed
       }
@@ -409,7 +251,7 @@ describe('5. typed, required context', () => {
   });
 
   it('still accepts handlers written with an optional context', () => {
-    const m = new StateMachine<ICtx>('m', { count: 0 });
+    const m = new StateMachine<ICtx>('m', { context: { count: 0 } });
     const handler = (state: State<ICtx>, c?: ICtx): void => {
       c!.count += 1;
     };
@@ -419,7 +261,8 @@ describe('5. typed, required context', () => {
 
   it('passes the context to async actions', async () => {
     const ctx: ICtx = { count: 0 };
-    const m = new AsyncStateMachine<ICtx>('m', ctx, {
+    const m = new AsyncStateMachine<ICtx>('m', {
+      context: ctx,
       exitAction: async (state, c): Promise<boolean> => {
         c.count += 100;
         return true;
@@ -439,7 +282,7 @@ describe('5. typed, required context', () => {
 
 describe('6. snapshot and restore', () => {
   function build(entries: string[]): StateMachine {
-    const m = new StateMachine<unknown>('game', undefined, { warnOnIdChange: false });
+    const m = new StateMachine('game');
     const record = (state: State): void => {
       entries.push(state.id);
     };
@@ -605,40 +448,5 @@ describe('6. snapshot and restore', () => {
         return new AsyncStateMachine('x').snapshot();
       }).toThrow('Cannot take a snapshot');
     });
-  });
-});
-
-describe('constructor forms', () => {
-  it('accepts positional actions plus an options object', () => {
-    const entered: string[] = [];
-    const m = new StateMachine(
-      'm',
-      undefined,
-      (s) => {
-        return entered.push(s.id);
-      },
-      () => {
-        return true;
-      },
-      { globalFallback: true }
-    );
-    const a = m.createState('a');
-    const b = m.createState('b');
-    a.addTransition('x', b);
-    m.addGlobalTransition('home', a);
-    m.start();
-    m.trigger('x');
-    m.trigger('home');
-    expect(entered).toEqual(['a', 'b', 'a']);
-  });
-
-  it('accepts positional async actions plus an options object', async () => {
-    const m = new AsyncStateMachine('m', undefined, undefined, undefined, { globalFallback: true });
-    const a = m.createState('a');
-    const b = m.createState('b');
-    m.addGlobalTransition('go', b);
-    await m.start(a);
-    await m.trigger('go');
-    expect(m.currentState).toBe(b);
   });
 });

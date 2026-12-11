@@ -12,8 +12,10 @@ import {
 
 describe('exit actions are combined (sync)', () => {
   it('blocks when the state exit action blocks but the machine exit action allows', () => {
-    const machine = new StateMachine('m', undefined, undefined, () => {
-      return true;
+    const machine = new StateMachine('m', {
+      exitAction: (): boolean => {
+        return true;
+      }
     });
     const s1 = machine.createState('one', false, undefined, () => {
       return false;
@@ -26,8 +28,10 @@ describe('exit actions are combined (sync)', () => {
   });
 
   it('blocks when the machine exit action blocks but the state exit action allows', () => {
-    const machine = new StateMachine('m', undefined, undefined, () => {
-      return false;
+    const machine = new StateMachine('m', {
+      exitAction: (): boolean => {
+        return false;
+      }
     });
     const s1 = machine.createState('one', false, undefined, () => {
       return true;
@@ -41,9 +45,11 @@ describe('exit actions are combined (sync)', () => {
 
   it('still runs both exit actions when the first one blocks', () => {
     let machineExitCalls = 0;
-    const machine = new StateMachine('m', undefined, undefined, () => {
-      machineExitCalls++;
-      return true;
+    const machine = new StateMachine('m', {
+      exitAction: (): boolean => {
+        machineExitCalls++;
+        return true;
+      }
     });
     const s1 = machine.createState('one', false, undefined, () => {
       return false;
@@ -57,8 +63,10 @@ describe('exit actions are combined (sync)', () => {
 
 describe('exit actions are combined (async)', () => {
   it('blocks when the state exit action blocks but the machine exit action allows', async () => {
-    const machine = new AsyncStateMachine('m', undefined, undefined, async () => {
-      return true;
+    const machine = new AsyncStateMachine('m', {
+      exitAction: async (): Promise<boolean> => {
+        return true;
+      }
     });
     const s1 = machine.createState('one', false, undefined, async () => {
       return false;
@@ -71,8 +79,10 @@ describe('exit actions are combined (async)', () => {
   });
 
   it('allows when both exit actions allow', async () => {
-    const machine = new AsyncStateMachine('m', undefined, undefined, async () => {
-      return true;
+    const machine = new AsyncStateMachine('m', {
+      exitAction: async (): Promise<boolean> => {
+        return true;
+      }
     });
     const s1 = machine.createState('one', false, undefined, async () => {
       return true;
@@ -231,7 +241,7 @@ describe('onTransition (sync)', () => {
     });
 
     machine.start(s1);
-    machine.trigger('finish', true);
+    machine.trigger('finish');
 
     expect(events).toEqual([
       { from: undefined, to: s1, trigger: undefined },
@@ -336,9 +346,9 @@ describe('introspection', () => {
     s1.addTransition('goTwo', s2);
     machine.addGlobalTransition('Reset All', s1);
 
-    expect([...s1.transitions.keys()]).toEqual(['one:go-two']);
-    expect(s1.transitions.get('one:go-two')!.targetState).toBe(s2);
-    expect([...machine.globalTransitions.keys()]).toEqual(['reset-all']);
+    expect([...s1.transitions.keys()]).toEqual(['goTwo']);
+    expect(s1.transitions.get('goTwo')!.targetState).toBe(s2);
+    expect([...machine.globalTransitions.keys()]).toEqual(['Reset All']);
     expect(s1.stateMachine).toBe(machine);
   });
 
@@ -349,7 +359,7 @@ describe('introspection', () => {
     s1.addTransition('goTwo', s2);
     machine.addGlobalTransition('reset', s1);
 
-    expect([...s1.transitions.keys()]).toEqual(['one:go-two']);
+    expect([...s1.transitions.keys()]).toEqual(['goTwo']);
     expect([...machine.globalTransitions.keys()]).toEqual(['reset']);
     expect(s1.stateMachine).toBe(machine);
   });
@@ -367,14 +377,14 @@ describe('introspection', () => {
 
     machine.start(s1);
     expect(machine.canTrigger('next')).toBe(true);
-    expect(machine.canTrigger('NEXT')).toBe(true);
+    expect(machine.canTrigger('NEXT')).toBe(false); // ids match exactly
     expect(machine.canTrigger('missing')).toBe(false);
-    expect(machine.canTrigger('finish', true)).toBe(true);
-    expect(machine.canTrigger('finish')).toBe(false); // globals need sendGlobal
-    expect(machine.canTrigger('restart', true)).toBe(false); // already in s1
+    expect(machine.canTrigger('finish')).toBe(true);
+    expect(machine.canTrigger('next', { global: true })).toBe(false); // local only
+    expect(machine.canTrigger('restart')).toBe(false); // already in s1
 
-    machine.trigger('finish', true);
-    expect(machine.canTrigger('restart', true)).toBe(false); // complete
+    machine.trigger('finish');
+    expect(machine.canTrigger('restart')).toBe(false); // complete
   });
 
   it('canTrigger mirrors trigger without throwing (async)', async () => {

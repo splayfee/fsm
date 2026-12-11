@@ -1,6 +1,6 @@
 {
   "name": "@edium/fsm",
-  "version": "4.1.0",
+  "version": "5.0.0",
   "description": "Simple finite state machine framework that can be used with client or server.",
   "repository": {
     "type": "git",
@@ -68,12 +68,10 @@
   "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/lodash-es": "^4.17.12",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.1.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
-    "lodash-es": "^4.18.1",
     "prettier": "^3.10.1",
     "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

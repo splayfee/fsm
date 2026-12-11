@@ -100,7 +100,7 @@ describe('test states', (): void => {
     stateMachine.addState(state1);
     expect((): void => {
       stateMachine.addState(state2);
-    }).toThrow('State Machine (my first state machine) - State exists: my-first-state.');
+    }).toThrow('State Machine (my first state machine) - State exists: my first state.');
   });
 
   it('should have a default start state', (): void => {
@@ -122,7 +122,7 @@ describe('test states', (): void => {
     const stateMachine: StateMachine = new StateMachine('my first state machine');
     const state1: State = stateMachine.createState('my first state', false);
     state1.entryAction = (state: State): void => {
-      state.trigger('next', false);
+      state.trigger('next');
     };
     const state2: State = stateMachine.createState('my second state', false);
     state1.addTransition('next', state2);
@@ -136,11 +136,6 @@ describe('test states', (): void => {
   it('should return the state machine name', (): void => {
     const stateMachine: StateMachine = new StateMachine('my first state machine');
     expect(stateMachine.name).toEqual('my first state machine');
-  });
-
-  it('should return the state machine id', (): void => {
-    const stateMachine: StateMachine = new StateMachine('my first state machine');
-    expect(stateMachine.id).toEqual('my-first-state-machine');
   });
 
   it('should start with the first state', (): void => {
@@ -236,7 +231,7 @@ describe('test global state transition', (): void => {
     const state3: State = stateMachine.createState('my third state', false);
     stateMachine.addGlobalTransition('gotoThree', state3);
     stateMachine.start();
-    stateMachine.trigger('gotoThree', true);
+    stateMachine.trigger('gotoThree');
     expect(stateMachine.started).toEqual(true);
     expect(stateMachine.currentState).toEqual(state3);
   });
@@ -287,7 +282,7 @@ describe('test the state machine', (): void => {
 
     const stateMachine: StateMachine<ITestContext> = new StateMachine<ITestContext>(
       'my first state machine',
-      context
+      { context }
     );
     const s1: State<ITestContext> = stateMachine.createState(
       'my first state',
@@ -340,7 +335,7 @@ describe('test the state machine', (): void => {
       stateMachine.start(s1);
       s3.trigger('other');
     }).toThrow(
-      'State Machine (my first state machine) - Invalid Transition - triggerId: my-first-state:other.'
+      'State Machine (my first state machine) - Invalid Transition - triggerId: my first state:other.'
     );
   });
 
@@ -380,7 +375,7 @@ describe('test the state machine', (): void => {
     expect((): void => {
       stateMachine.start();
     }).toThrow(
-      'State Machine (my first state machine) - Invalid Transition - triggerId: my-first-state:next.'
+      'State Machine (my first state machine) - Invalid Transition - triggerId: my first state:next.'
     );
   });
 
@@ -394,7 +389,7 @@ describe('test the state machine', (): void => {
     stateMachine.createState('my second state', false);
     s1.entryAction = entryAction;
     expect((): void => {
-      s1.trigger('next', false);
+      s1.trigger('next');
     }).toThrow(
       'State Machine (my first state machine) - Cannot trigger if the machine has not started.'
     );
@@ -499,12 +494,10 @@ describe('test the state machine', (): void => {
       return true;
     };
 
-    const stateMachine: StateMachine = new StateMachine(
-      'my first state machine',
-      undefined,
-      onEntry,
-      onExit
-    );
+    const stateMachine: StateMachine = new StateMachine('my first state machine', {
+      entryAction: onEntry,
+      exitAction: onExit
+    });
     const s1: State = stateMachine.createState(STATE1_NAME, false);
     const s2: State = stateMachine.createState(STATE2_NAME, false);
     s1.addTransition('goTwo', s2);

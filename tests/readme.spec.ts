@@ -16,8 +16,8 @@ describe('README examples', () => {
     const exitAction = (): boolean => {
       return true;
     };
-    const decideAction = (state: State<IContext>, context?: IContext): void => {
-      const index = context!.randomize();
+    const decideAction = (state: State<IContext>, context: IContext): void => {
+      const index = context.randomize();
       if (index === 0) {
         state.trigger('gotoThree');
       } else if (index === 1) {
@@ -33,12 +33,18 @@ describe('README examples', () => {
       }
     };
 
-    const stateMachine = new StateMachine<IContext>('My first state machine', context);
-    const s1 = stateMachine.createState('My first state', false, entryAction);
-    const s2 = stateMachine.createState('My second state', false, decideAction, exitAction);
-    const s3 = stateMachine.createState('My third state', false, entryAction);
-    const s4 = stateMachine.createState('My fourth state', false, entryAction);
-    const s5 = stateMachine.createState('My fifth and final state', true, finalAction);
+    const stateMachine = new StateMachine<IContext>('My first state machine', { context });
+    const s1 = stateMachine.createState('My first state', { entryAction });
+    const s2 = stateMachine.createState('My second state', {
+      entryAction: decideAction,
+      exitAction
+    });
+    const s3 = stateMachine.createState('My third state', { entryAction });
+    const s4 = stateMachine.createState('My fourth state', { entryAction });
+    const s5 = stateMachine.createState('My fifth and final state', {
+      isComplete: true,
+      entryAction: finalAction
+    });
     s1.addTransition('next', s2);
     s2.addTransition('gotoThree', s3);
     s2.addTransition('gotoFour', s4);
@@ -59,8 +65,8 @@ describe('README examples', () => {
     const exitAction = async (): Promise<boolean> => {
       return true;
     };
-    const decideAction = async (state: AsyncState<IContext>, context?: IContext): Promise<void> => {
-      const index = context!.randomize();
+    const decideAction = async (state: AsyncState<IContext>, context: IContext): Promise<void> => {
+      const index = context.randomize();
       if (index === 0) {
         await state.triggerInternal('gotoThree');
       } else if (index === 1) {
@@ -76,12 +82,15 @@ describe('README examples', () => {
       }
     };
 
-    const machine = new AsyncStateMachine<IContext>('My first async state machine', context);
-    const s1 = machine.createState('My first state', false, entryAction);
-    const s2 = machine.createState('My second state', false, decideAction, exitAction);
-    const s3 = machine.createState('My third state', false, entryAction);
-    const s4 = machine.createState('My fourth state', false, entryAction);
-    const s5 = machine.createState('My fifth and final state', true, finalAction);
+    const machine = new AsyncStateMachine<IContext>('My first async state machine', { context });
+    const s1 = machine.createState('My first state', { entryAction });
+    const s2 = machine.createState('My second state', { entryAction: decideAction, exitAction });
+    const s3 = machine.createState('My third state', { entryAction });
+    const s4 = machine.createState('My fourth state', { entryAction });
+    const s5 = machine.createState('My fifth and final state', {
+      isComplete: true,
+      entryAction: finalAction
+    });
     s1.addTransition('next', s2);
     s2.addTransition('gotoThree', s3);
     s2.addTransition('gotoFour', s4);
@@ -102,7 +111,7 @@ describe('README examples', () => {
     machine.addGlobalTransition('reset', startState);
     machine.start(startState);
     machine.trigger('next');
-    machine.trigger('reset', true);
+    machine.trigger('reset');
     expect(machine.currentState).toBe(startState);
   });
 
@@ -111,6 +120,6 @@ describe('README examples', () => {
     machine.createState('a');
     await machine.start();
     // @ts-expect-error -- the third "internal" argument was removed in 4.0.
-    await expect(machine.trigger('missing', false, true)).rejects.toThrow('Invalid Transition');
+    await expect(machine.trigger('missing', {}, true)).rejects.toThrow('Invalid Transition');
   });
 });

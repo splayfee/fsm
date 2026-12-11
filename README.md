@@ -6,9 +6,7 @@
 
 It comes in two flavors that share one API: a synchronous `StateMachine` and an asynchronous `AsyncStateMachine` for `await`-driven work (client/server apps, workflows, async game logic). Both run every transition to completion before starting the next one, so actions can safely trigger further transitions.
 
-> **New in 4.1:** typed state and trigger ids, explicit state ids, `{ global: true }` and `globalFallback` for global transitions, opt-in self-transitions, a required and typed `context` in actions, and `snapshot()` / `restore()`. Everything is opt-in, so 4.0 code runs unchanged. See [What's new in 4.1](#whats-new-in-41).
->
-> **Upgrading from 3.x?** Most code works unchanged. Read [Migrating from 3.x](#migrating-from-3x) for the few behaviors that changed, and the [CHANGELOG](CHANGELOG.md) for everything in each release.
+> **Upgrading?** 5.0 has breaking changes. See [Breaking changes from 4.1.0](#breaking-changes-from-410), and also [Migrating from 3.x](#migrating-from-3x) if you're on 3.x. The [CHANGELOG](CHANGELOG.md) lists everything in each release.
 
 ---
 
@@ -21,8 +19,8 @@ It comes in two flavors that share one API: a synchronous `StateMachine` and an 
 - Entry, exit, and decide actions.
 - Exit actions can block transitions.
 - Reset and optional restart behavior.
-- Local transitions (state-specific).
-- Global transitions (bypass state rules).
+- Local transitions, which belong to one state.
+- Global transitions, which apply in every state unless the state has its own.
 - Trigger-driven state changes, queued safely when raised from inside an action.
 - Optional context object passed to all actions.
 - **Async FSM option** for `await`-driven logic.
@@ -30,45 +28,11 @@ It comes in two flavors that share one API: a synchronous `StateMachine` and an 
 - Non-throwing `canTrigger()` checks and read-only access to registered transitions.
 - Structural validation (`validate()`) for unreachable and dead-end states.
 - Diagram export to Mermaid and Graphviz DOT.
-- Typed state and trigger ids (opt-in) that catch typos at compile time.
-- Explicit state ids, or ids derived from names, with a warning when they differ.
+- Typed state and trigger ids (optional) that catch typos at compile time.
+- Ids are exactly the strings you write.
 - Opt-in self-transitions (re-entering the current state).
 - `snapshot()` / `restore()` for saving and resuming a machine.
 - Zero runtime dependencies. ESM and CommonJS builds with TypeScript types.
-
----
-
-## Migrating from 3.x
-
-The public API is unchanged except for one internal overload, so **TypeScript only catches the first item below**. The rest are runtime behavior changes. Each one fixes a 3.x bug, but search your code for these patterns before upgrading:
-
-1. **`asyncMachine.trigger(id, sendGlobal, true)` no longer exists.** The third "internal" argument let any caller skip the busy check. Use `state.triggerInternal(id)` or `state.trigger(id)` from inside actions. TypeScript reports the extra argument. In plain JavaScript it's ignored, so the call is treated as external.
-2. **Triggers raised inside an action now run after the current transition completes**, in both machines. In 3.x the sync machine ran them immediately, nested inside the action. So code that reads `machine.currentState` _after_ `state.trigger()` within the same action now sees the state the action belongs to, not the next one. The outer `start()` / `trigger()` call still returns only after every queued transition has run. Move any "after the transition" logic into the next state's entry action or an `onTransition` listener.
-3. **Async: `start()` and `gotoPrevious()` now set the busy flag.** A `machine.trigger()` or `machine.gotoPrevious()` sent while another transition (including `start()`) is still running is rejected with `State Machine is busy.` rather than interleaving with it. `await` each call before making the next. Inside actions, use `state.trigger()` / `state.triggerInternal()`, which are queued.
-4. **Async: `machine.gotoPrevious()` and `machine.reset()` can't be called from inside an action.** The machine is busy at that point, so they're rejected. (In 3.x `gotoPrevious()` ran nested and left the machine in an inconsistent state.) Use a transition instead, or call them after the outer `await` returns. The sync machine queues both, so they work from inside actions.
-5. **`state.addTransition()` throws once the machine has started**, matching `addState()` and `addGlobalTransition()`. Define all transitions before `start()`, or `reset()` first.
-6. **Exit actions are combined:** if both a state and its machine have exit actions, the transition proceeds only if both return `true`. In 3.x the machine-level result silently overrode the state's.
-7. **Transitions must target a state of the same machine.** `addTransition()` / `addGlobalTransition()` now throw for a state that belongs to another machine (in 3.x this silently corrupted that machine).
-8. **A failing queued trigger discards the rest of the queue**, and queued triggers re-check that the machine hasn't completed before running.
-
-State and trigger ids, error messages and all other method signatures are unchanged.
-
----
-
-## What's new in 4.1
-
-Every change is opt-in. Existing 4.0 code compiles and behaves the same, except that a one-time console warning may appear (see [State ids](#state-ids)).
-
-| Feature                                  | How to use it                                                                                                                |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Typed state and trigger ids              | `new StateMachine<Ctx, StateId, TriggerId>(...)`                                                                             |
-| Explicit state ids                       | `createState('Choosing tile', { id: 'choosingTile' })`                                                                       |
-| Warning when an id differs from its name | On by default outside production; `warnOnIdChange: false` turns it off                                                       |
-| Clearer global triggers                  | `trigger('done', { global: true })`, or the `globalFallback: true` machine option                                            |
-| Self-transitions                         | `state.addTransition('again', state, { reenter: true })`                                                                     |
-| Typed, required `context` in actions     | Automatic: `(state, ctx) => ctx.count++`                                                                                     |
-| Save and resume                          | `machine.snapshot()` / `machine.restore(snapshot)`                                                                           |
-| Options-object forms                     | `new StateMachine(name, ctx, { entryAction, globalFallback })`, `createState(name, { isComplete, entryAction, exitAction })` |
 
 ---
 
@@ -82,7 +46,7 @@ pnpm install @edium/fsm
 
 ## Tests & Coverage
 
-The codebase is fully unit-tested with near-100% coverage. All code is linted, prettified and type-checked.
+The codebase is fully unit-tested, with 100% line coverage. All code is linted, formatted and type-checked.
 
 ---
 
@@ -124,13 +88,16 @@ const context = {
   randomize: () => Math.floor(Math.random() * 2)
 };
 
-const stateMachine = new StateMachine('My first state machine', context);
+const stateMachine = new StateMachine('My first state machine', { context });
 
-const s1 = stateMachine.createState('My first state', false, entryAction);
-const s2 = stateMachine.createState('My second state', false, decideAction, exitAction);
-const s3 = stateMachine.createState('My third state', false, entryAction);
-const s4 = stateMachine.createState('My fourth state', false, entryAction);
-const s5 = stateMachine.createState('My fifth and final state', true, finalAction);
+const s1 = stateMachine.createState('My first state', { entryAction });
+const s2 = stateMachine.createState('My second state', { entryAction: decideAction, exitAction });
+const s3 = stateMachine.createState('My third state', { entryAction });
+const s4 = stateMachine.createState('My fourth state', { entryAction });
+const s5 = stateMachine.createState('My fifth and final state', {
+  isComplete: true,
+  entryAction: finalAction
+});
 
 s1.addTransition('next', s2);
 s2.addTransition('gotoThree', s3);
@@ -190,13 +157,19 @@ const context = {
   randomize: () => Math.floor(Math.random() * 2)
 };
 
-const asyncStateMachine = new AsyncStateMachine('My first async state machine', context);
+const asyncStateMachine = new AsyncStateMachine('My first async state machine', { context });
 
-const s1 = asyncStateMachine.createState('My first state', false, entryAction);
-const s2 = asyncStateMachine.createState('My second state', false, decideAction, exitAction);
-const s3 = asyncStateMachine.createState('My third state', false, entryAction);
-const s4 = asyncStateMachine.createState('My fourth state', false, entryAction);
-const s5 = asyncStateMachine.createState('My fifth and final state', true, finalAction);
+const s1 = asyncStateMachine.createState('My first state', { entryAction });
+const s2 = asyncStateMachine.createState('My second state', {
+  entryAction: decideAction,
+  exitAction
+});
+const s3 = asyncStateMachine.createState('My third state', { entryAction });
+const s4 = asyncStateMachine.createState('My fourth state', { entryAction });
+const s5 = asyncStateMachine.createState('My fifth and final state', {
+  isComplete: true,
+  entryAction: finalAction
+});
 
 s1.addTransition('next', s2);
 s2.addTransition('gotoThree', s3);
@@ -211,23 +184,26 @@ await asyncStateMachine.start(s1);
 
 # Common Patterns
 
-## State ids
+## State and trigger ids
 
-**A state's id is its kebab-cased name**, unless you give it one. `'Choosing tile'` gets the id `'choosing-tile'`, so comparing `machine.currentState.id === 'Choosing tile'` is always false. Compare against `state.id`, keep the `State` object you created, or pass an explicit id:
+**Ids are exactly the strings you write.** A state's name is its id, and a trigger matches only the id its transition was added with.
+
+```ts
+const choosing = machine.createState('choosingTile');
+choosing.id; // 'choosingTile'
+machine.getStateById('choosingTile'); // the state
+
+choosing.addTransition('tilePicked', next);
+machine.trigger('tilePicked'); // matches
+machine.trigger('tile-picked'); // throws: Invalid Transition
+```
+
+To show people a different label, give the state a separate `id`. The name is then only for display, in diagrams and error messages, so you can reword or translate it without breaking lookups or saved snapshots:
 
 ```ts
 const choosing = machine.createState('Choosing tile', { id: 'choosingTile' });
-choosing.id; // 'choosingTile', used exactly as given
-choosing.name; // 'Choosing tile', for display
-machine.getStateById('choosingTile'); // the state
-```
-
-`getStateById()` tries the exact id first, then the kebab-cased form, so it also finds a derived id by its name. Trigger ids are always kebab-cased: `trigger('pickTile')` matches a transition added as `'pick-tile'`.
-
-When a derived id differs from its name, the machine logs a warning once (not when `NODE_ENV` is `production`). Pass an explicit `id` for that state, or create the machine with `warnOnIdChange: false`:
-
-```ts
-const machine = new StateMachine('composer', context, { warnOnIdChange: false });
+choosing.id; // 'choosingTile'
+choosing.name; // 'Choosing tile'
 ```
 
 ## Typed states and triggers
@@ -235,10 +211,10 @@ const machine = new StateMachine('composer', context, { warnOnIdChange: false })
 Declare your state and trigger ids as unions to catch typos at compile time. Both type parameters default to `string`, so untyped code doesn't change.
 
 ```ts
-type StateId = 'idle' | 'choosing-tile' | 'done';
+type StateId = 'idle' | 'choosingTile' | 'done';
 type TriggerId = 'pick' | 'back' | 'finish';
 
-const m = new StateMachine<Ctx, StateId, TriggerId>('composer', ctx);
+const m = new StateMachine<Ctx, StateId, TriggerId>('composer', { context: ctx });
 const idle = m.createState('idle');
 const done = m.createState('Done!', { id: 'done', isComplete: true });
 idle.addTransition('finish', done);
@@ -248,20 +224,38 @@ m.getStateById('dnoe'); // ✗ compile error
 m.currentState?.id; // StateId
 ```
 
-With typed ids, a `createState(name)` call without an `id` must use a name that is already a valid id. Use kebab-case names, or pass `{ id }`.
+With typed ids, the name passed to `createState(name)` must be one of the declared ids, unless you pass a separate `{ id }`.
 
 ## Typed context
 
 Actions receive the machine's context as a required, typed second argument:
 
 ```ts
-const machine = new StateMachine<{ score: number }>('game', { score: 0 });
-machine.createState('scoring', false, (state, ctx) => {
-  ctx.score += 1; // no `ctx?.` needed
+const machine = new StateMachine('game', { context: { score: 0 } });
+machine.createState('scoring', {
+  entryAction: (state, ctx) => {
+    ctx.score += 1; // ctx is { score: number }
+  }
 });
 ```
 
-If you create a typed machine without a context, actions receive `undefined`. Handlers written as `(state, ctx?) => …` still type-check.
+The context type is inferred from the `context` option. If you create a machine without a context, actions receive `undefined`.
+
+## Options
+
+Everything a machine or state takes beyond its name is a named option, and all of them are optional:
+
+```ts
+const machine = new StateMachine('game', {
+  context, // passed to every action
+  entryAction, // runs after the state's own entry action, for every state
+  exitAction // runs after the state's own exit action, for every state; can block
+});
+
+const done = machine.createState('done', { isComplete: true, entryAction, exitAction });
+```
+
+`createState(name, isComplete, entryAction, exitAction)` also works. `AsyncStateMachine` takes the same options, with async actions.
 
 ## 1. State Guards (Blocking Transitions)
 
@@ -273,23 +267,20 @@ const guardedExit = (state, ctx) => {
 
 ## 2. Global Transitions
 
-A global transition can fire from any state. **A plain `trigger(id)` only looks for local transitions** on the current state. To send a global trigger, say so:
+A global transition applies in every state. When you send a trigger, the current state's own transition for it wins; if the state has none, the global transition fires. The code sending the trigger doesn't need to know which kind it is.
 
 ```ts
-machine.addGlobalTransition('reset', startState);
+machine.addGlobalTransition('cancel', idle); // from any state...
+confirming.addTransition('cancel', editing); // ...except that confirming handles it itself
 
-machine.trigger('reset', { global: true }); // explicit
-machine.trigger('reset', true); // the same, using the original boolean form
-machine.canTrigger('reset', { global: true }); // the same rule applies to canTrigger
+machine.trigger('cancel'); // confirming -> editing; any other state -> idle
+machine.canTrigger('cancel'); // follows the same rule
 ```
 
-Or create the machine with `globalFallback: true`, so a trigger with no matching local transition falls back to the global one with the same id. A local transition with the same id still wins.
+In the rare case where you need to skip the current state's own transition and force the global one, say so:
 
 ```ts
-const machine = new StateMachine('composer', context, { globalFallback: true });
-machine.addGlobalTransition('done', idle);
-machine.trigger('done'); // no local 'done' here, so the global transition fires
-machine.canTrigger('done'); // true
+machine.trigger('cancel', { global: true });
 ```
 
 ## Self-transitions
@@ -307,7 +298,7 @@ machine.addGlobalTransition('refresh', board, { reenter: true }); // also works 
 
 ```ts
 const saved = JSON.stringify(machine.snapshot());
-// { "stateId": "deploy", "previousStateId": "turn-start", "startStateId": "turn-start" }
+// { "stateId": "deploy", "previousStateId": "turnStart", "startStateId": "turnStart" }
 
 const restored = buildMachine(); // same states, not started
 restored.restore(JSON.parse(saved));
@@ -325,8 +316,10 @@ restored.trigger('end'); // carries on from 'deploy'
 const sub = new StateMachine('sub');
 const parent = new StateMachine('parent');
 
-parent.createState('run-sub', false, () => {
-  sub.start();
+parent.createState('runSub', {
+  entryAction: () => {
+    sub.start();
+  }
 });
 ```
 
@@ -357,21 +350,16 @@ Listeners run after exit actions have allowed the change and before entry action
 ## 6. Introspection
 
 ```ts
-// Machine options can also be passed as an object, with or without machine-level actions:
-const machine = new StateMachine('m', context, { entryAction, exitAction, globalFallback: true });
-// ...and states can be created with an options object:
-machine.createState('Done', { isComplete: true, entryAction, exitAction });
-
 if (machine.canTrigger('next')) {
   machine.trigger('next');
 }
 
-state.transitions; // ReadonlyMap of local transitions, keyed "<state-id>:<trigger-id>"
+state.transitions; // ReadonlyMap of the state's own transitions, keyed by trigger id
 machine.globalTransitions; // ReadonlyMap of global transitions, keyed by trigger id
 state.stateMachine; // the machine a state belongs to
 ```
 
-`canTrigger(triggerId, options?)` never throws. It accepts the same `{ global: true }` or `true` as `trigger()`. It returns `false` if the machine hasn't started or has completed, if no transition matches, or if the transition targets the current state without `reenter`. It does not run exit actions, so a transition it reports as valid can still be blocked. On the async machine it ignores the busy flag.
+`canTrigger(triggerId, options?)` never throws. It accepts the same options as `trigger()`. It returns `false` if the machine hasn't started or has completed, if no transition matches, or if the transition targets the current state without `reenter`. It does not run exit actions, so a transition it reports as valid can still be blocked. On the async machine it ignores the busy flag.
 
 ## 7. Validation and Diagrams
 
@@ -396,11 +384,11 @@ All internal errors are thrown as `StateMachineError`:
 - `error.message` – Prefixed message: `State Machine (My Machine) - …`
 - `error.machine` – State machine name
 - `error.state` – Current state name (if any)
-- `error.trigger` – Trigger id (if any)
+- `error.trigger` – Trigger id, as passed to `trigger()` (if any)
 
 You can `instanceof StateMachineError` to distinguish FSM errors from other errors.
 
-Transitions must target a state that belongs to the same machine. `addTransition()` and `addGlobalTransition()` throw if the target belongs to another machine.
+Mistakes in how a machine is put together throw straight away: a duplicate state id, a second transition for the same trigger on one state (or a second global one), a state or target that belongs to another machine, an unknown machine option, or changing the machine after it has started.
 
 ---
 
@@ -412,7 +400,93 @@ Transitions must target a state that belongs to the same machine. `addTransition
 - **Listeners are synchronous.** A listener that throws aborts the transition at that point: the new state is current but its entry action hasn't run. The error propagates to the caller.
 - **Holding a state reference.** In the async machine, `state.trigger()` is queued (not rejected) while the machine is busy, even when called from outside an action. External code should call `machine.trigger()`.
 - **`reset()` does not run exit actions.** If exit actions do cleanup (timers, subscriptions), run that cleanup yourself before calling `reset()`.
-- **Id collisions.** Derived state ids and all trigger ids are kebab-cased, so `"My State"` and `"my-state"` resolve to the same id. Pass an explicit `{ id }` to control a state's id.
+
+---
+
+# Upgrading
+
+## Breaking changes from 4.1.0
+
+5.0 makes the best behavior the only behavior. The settings and alternative forms that kept older behavior available are gone. TypeScript reports everything marked **TS**; the others change at runtime, so check for them yourself.
+
+| What changed                                                       | What to do                                                                                   |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| [State ids are no longer kebab-cased](#state-ids)                  | Compare against the name you wrote, or pass `{ id }` to keep an old id                       |
+| [Trigger ids are no longer kebab-cased](#trigger-ids)              | Spell a trigger the same way in `addTransition()` and `trigger()`                            |
+| [A plain trigger reaches global transitions](#global-transitions)  | Delete `globalFallback: true` (**TS**)                                                       |
+| [The boolean `sendGlobal` argument is gone](#global-transitions)   | Delete it, or use `{ global: true }` (**TS**)                                                |
+| [The constructor takes `(name, options)`](#constructor)            | Move the context and actions into the options object (**TS**)                                |
+| `warnOnIdChange` is gone                                           | Delete it; ids are never changed now (**TS**)                                                |
+| `machine.id` is gone                                               | Use `machine.name` (**TS**)                                                                  |
+| `state.transitions` and `getTransition()` use the plain trigger id | Use `'go'` rather than `'my-state:go'`. `transition.triggerId` and `error.trigger` match too |
+| A second global transition for the same trigger throws             | Remove the duplicate. Before, the last one silently won                                      |
+| `addState()` and `start()` reject another machine's state          | Use the machine's own states. Before, some were accepted and corrupted the machine           |
+| The `IMachineOptions` and `TTriggerOptions` types are gone         | Use `IStateMachineOptions` / `IAsyncStateMachineOptions` and `ITriggerOptions` (**TS**)      |
+
+### State ids
+
+```ts
+const s = machine.createState('Choosing tile');
+// 4.x: s.id === 'choosing-tile'
+// 5.0: s.id === 'Choosing tile'
+```
+
+Names that were already kebab-case keep the same id. For any others, look for code that uses the kebab-cased form: `state.id` comparisons, `getStateById()`, and keys of `machine.states`.
+
+**If you've saved snapshots or ids, do this before upgrading.** `restore()` throws `Unknown state id` for an old id such as `'choosing-tile'`. Pass the old id explicitly and existing saves keep working:
+
+```ts
+machine.createState('Choosing tile', { id: 'choosing-tile' });
+```
+
+### Trigger ids
+
+`trigger('pickTile')` no longer matches a transition added as `'pick-tile'`; it throws `Invalid Transition`. [Typed trigger ids](#typed-states-and-triggers) turn any mismatch into a compile error.
+
+### Global transitions
+
+```ts
+// 4.x
+new StateMachine('composer', undefined, { globalFallback: true });
+machine.trigger('done', true);
+
+// 5.0
+new StateMachine('composer');
+machine.trigger('done');
+```
+
+There are two differences to check for:
+
+- `trigger('x')` used to throw when only a global transition matched. Now it fires.
+- `trigger('x', true)` used to ignore the current state's own `'x'` transition. If a state has both and you want the global one, use `{ global: true }`.
+
+### Constructor
+
+```ts
+// 4.x
+new StateMachine('game', context);
+new StateMachine('game', context, entryAction, exitAction);
+new StateMachine('game', context, { entryAction, exitAction });
+
+// 5.0
+new StateMachine('game', { context });
+new StateMachine('game', { context, entryAction, exitAction });
+```
+
+In plain JavaScript the old forms throw a `StateMachineError` that shows the new one. The one exception is an empty `{}` passed as the context: it looks like empty options, so actions receive `undefined`.
+
+## Migrating from 3.x
+
+Everything in [Breaking changes from 4.1.0](#breaking-changes-from-410) applies, plus these runtime changes made in 4.0. Each one fixes a 3.x bug:
+
+1. **`asyncMachine.trigger(id, sendGlobal, true)` no longer exists.** The third "internal" argument let any caller skip the busy check. Use `state.triggerInternal(id)` or `state.trigger(id)` from inside actions.
+2. **Triggers raised inside an action run after the current transition completes**, in both machines. In 3.x the sync machine ran them immediately, nested inside the action. So code that reads `machine.currentState` _after_ `state.trigger()` within the same action now sees the state the action belongs to, not the next one. The outer `start()` / `trigger()` call still returns only after every queued transition has run. Move any "after the transition" logic into the next state's entry action or an `onTransition` listener.
+3. **Async: `start()` and `gotoPrevious()` set the busy flag.** A `machine.trigger()` or `machine.gotoPrevious()` sent while another transition (including `start()`) is still running is rejected with `State Machine is busy.` rather than interleaving with it. `await` each call before making the next. Inside actions, use `state.trigger()` / `state.triggerInternal()`, which are queued.
+4. **Async: `machine.gotoPrevious()` and `machine.reset()` can't be called from inside an action.** The machine is busy at that point, so they're rejected. Use a transition instead, or call them after the outer `await` returns. The sync machine queues both, so they work from inside actions.
+5. **`state.addTransition()` throws once the machine has started**, matching `addState()` and `addGlobalTransition()`. Define all transitions before `start()`, or `reset()` first.
+6. **Exit actions are combined:** if both a state and its machine have exit actions, the transition proceeds only if both return `true`. In 3.x the machine-level result silently overrode the state's.
+7. **Transitions must target a state of the same machine.** `addTransition()` / `addGlobalTransition()` throw for a state that belongs to another machine.
+8. **A failing queued trigger discards the rest of the queue**, and queued triggers re-check that the machine hasn't completed before running.
 
 ---
 

@@ -14,32 +14,17 @@ export interface ITransitionOptions {
 
 /** Options for `trigger()` and `canTrigger()`. */
 export interface ITriggerOptions {
-  /** Send the trigger as a global transition. Same as passing `true` as the second argument. */
+  /**
+   * Skip the current state's own transitions and use the global transition with this trigger id.
+   * Rarely needed: a plain trigger already falls back to the global transition when the current
+   * state has none of its own. Defaults to `false`.
+   */
   global?: boolean;
-}
-
-/** The second argument of `trigger()` / `canTrigger()`: the legacy `sendGlobal` boolean or an options object. */
-export type TTriggerOptions = boolean | ITriggerOptions;
-
-/** Machine-wide behavior options shared by both machines. */
-export interface IMachineOptions {
-  /**
-   * When a trigger has no local transition on the current state, fall back to a global
-   * transition with the same trigger id, so `trigger('done')` works without `{ global: true }`.
-   * Defaults to `false`.
-   */
-  globalFallback?: boolean;
-  /**
-   * Warn (once per machine, outside `NODE_ENV=production`) when a state's id is derived from its
-   * name and differs from it, for example `'My State'` stored as `'my-state'`. Defaults to `true`.
-   * States created with an explicit `id` never warn.
-   */
-  warnOnIdChange?: boolean;
 }
 
 /** Options for a new state. */
 export interface IStateOptions<TStateId extends string = string> {
-  /** The state's id, used as-is. When omitted, the id is the kebab-cased name. */
+  /** The state's id, when it should differ from the name. Defaults to the name, unchanged. */
   id?: TStateId;
   /** Whether the state is a completed state. Defaults to `false`. */
   isComplete?: boolean;
@@ -62,23 +47,4 @@ export interface IRestoreOptions {
    * as `start()` does. Defaults to `false`: the machine continues exactly where it left off.
    */
   runEntry?: boolean;
-}
-
-/** Normalizes the second argument of `trigger()` / `canTrigger()` to the `sendGlobal` flag. */
-export function isGlobal(options?: TTriggerOptions): boolean {
-  return typeof options === 'boolean' ? options : (options?.global ?? false);
-}
-
-declare const process: { env: Record<string, string | undefined> };
-
-/**
- * Whether the code runs with `NODE_ENV=production`. Written as a literal `process.env.NODE_ENV`
- * so bundlers can replace it; where `process` doesn't exist the access throws and counts as development.
- */
-export function isProduction(): boolean {
-  try {
-    return process.env.NODE_ENV === 'production';
-  } catch {
-    return false;
-  }
 }

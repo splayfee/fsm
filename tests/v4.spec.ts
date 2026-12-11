@@ -13,9 +13,11 @@ function _tick(ms = 5): Promise<void> {
 describe('sync machine: run-to-completion queue', () => {
   it('finishes the current transition before running a trigger raised in an entry action', () => {
     const seen: string[] = [];
-    const machine = new StateMachine('m', undefined, (state: State) => {
-      // Machine-level entry must see the state just entered, never a stale one.
-      seen.push(`machine entry ${state.id}, current ${machine.currentState!.id}`);
+    const machine = new StateMachine('m', {
+      entryAction: (state: State): void => {
+        // Machine-level entry must see the state just entered, never a stale one.
+        seen.push(`machine entry ${state.id}, current ${machine.currentState!.id}`);
+      }
     });
     const a = machine.createState('a', false, (state: State) => {
       state.trigger('next');
@@ -294,9 +296,9 @@ describe('async machine: the internal trigger path is private', () => {
     await machine.start(a);
     const running = machine.trigger('go');
     const legacy = machine as unknown as {
-      trigger(id: string, global: boolean, internal: boolean): Promise<void>;
+      trigger(id: string, global: object, internal: boolean): Promise<void>;
     };
-    await expect(legacy.trigger('go', false, true)).rejects.toThrow('State Machine is busy.');
+    await expect(legacy.trigger('go', {}, true)).rejects.toThrow('State Machine is busy.');
     await running;
   });
 });

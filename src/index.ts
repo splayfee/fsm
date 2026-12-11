@@ -19,13 +19,11 @@ import StateMachine, {
 import StateMachineError from './StateMachineError';
 import Transition from './Transition';
 import {
-  type IMachineOptions,
   type IRestoreOptions,
   type IStateMachineSnapshot,
   type IStateOptions,
   type ITransitionOptions,
-  type ITriggerOptions,
-  type TTriggerOptions
+  type ITriggerOptions
 } from './types';
 
 export {
@@ -36,7 +34,6 @@ export {
   IAsyncTransitionEvent,
   ICreateAsyncStateOptions,
   ICreateStateOptions,
-  IMachineOptions,
   IRestoreOptions,
   IStateMachineOptions,
   IStateMachineSnapshot,
@@ -54,6 +51,5 @@ export {
   TEntryActionFn,
   TExitActionFn,
   TTransitionListenerFn,
-  TTriggerOptions,
   Transition
 };

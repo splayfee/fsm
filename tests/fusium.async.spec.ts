@@ -66,7 +66,7 @@ describe('test states', () => {
     stateMachine.addState(state1);
     expect(() => {
       stateMachine.addState(state2);
-    }).toThrow('State Machine (my first state machine) - State exists: my-first-state.');
+    }).toThrow('State Machine (my first state machine) - State exists: my first state.');
   });
 
   it('should have a default start state', async () => {
@@ -92,7 +92,7 @@ describe('test states', () => {
     const state2: AsyncState = stateMachine.createState('my second state', false);
 
     state1.entryAction = async (state: AsyncState): Promise<void> => {
-      await state.trigger('next', false);
+      await state.trigger('next');
     };
     state1.addTransition('next', state2);
 
@@ -104,11 +104,6 @@ describe('test states', () => {
   it('should return the state machine name', () => {
     const stateMachine: AsyncStateMachine = new AsyncStateMachine('my first state machine');
     expect(stateMachine.name).toEqual('my first state machine');
-  });
-
-  it('should return the state machine id', () => {
-    const stateMachine: AsyncStateMachine = new AsyncStateMachine('my first state machine');
-    expect(stateMachine.id).toEqual('my-first-state-machine');
   });
 
   it('should start with the first state', async () => {
@@ -207,7 +202,7 @@ describe('test global state transition', () => {
     stateMachine.addGlobalTransition('gotoThree', state3);
 
     await stateMachine.start();
-    await stateMachine.trigger('gotoThree', true);
+    await stateMachine.trigger('gotoThree');
 
     expect(stateMachine.started).toEqual(true);
     expect(stateMachine.currentState).toEqual(state3);
@@ -265,7 +260,7 @@ describe('test the state machine', () => {
 
     const stateMachine: AsyncStateMachine<ITestContext> = new AsyncStateMachine<ITestContext>(
       'my first state machine',
-      context
+      { context }
     );
     const s1: AsyncState<ITestContext> = stateMachine.createState(
       'my first state',
@@ -322,7 +317,7 @@ describe('test the state machine', () => {
 
     await stateMachine.start(s1);
     await expect(s3.trigger('other')).rejects.toThrow(
-      'State Machine (my first state machine) - Invalid Transition - triggerId: my-first-state:other.'
+      'State Machine (my first state machine) - Invalid Transition - triggerId: my first state:other.'
     );
   });
 
@@ -365,7 +360,7 @@ describe('test the state machine', () => {
     s1.entryAction = entryAction;
 
     await expect(stateMachine.start()).rejects.toThrow(
-      'State Machine (my first state machine) - Invalid Transition - triggerId: my-first-state:next.'
+      'State Machine (my first state machine) - Invalid Transition - triggerId: my first state:next.'
     );
   });
 
@@ -380,7 +375,7 @@ describe('test the state machine', () => {
 
     s1.entryAction = entryAction;
 
-    await expect(s1.trigger('next', false)).rejects.toThrow(
+    await expect(s1.trigger('next')).rejects.toThrow(
       'State Machine (my first state machine) - Cannot trigger if the machine has not started.'
     );
   });
@@ -536,9 +531,7 @@ describe('test the state machine', () => {
 
     expect(() => {
       s1.addTransition('goEnd', s2);
-    }).toThrow(
-      'State Machine (my first state machine) - Transition exists: my-first-state:go-end.'
-    );
+    }).toThrow('State Machine (my first state machine) - Transition exists: my first state:goEnd.');
   });
 
   it('should reject reset while the async state machine is busy', async () => {
@@ -606,12 +599,10 @@ describe('test the state machine', () => {
       return true;
     };
 
-    const stateMachine: AsyncStateMachine = new AsyncStateMachine(
-      'my first state machine',
-      undefined,
-      onEntry,
-      onExit
-    );
+    const stateMachine: AsyncStateMachine = new AsyncStateMachine('my first state machine', {
+      entryAction: onEntry,
+      exitAction: onExit
+    });
     const s1: AsyncState = stateMachine.createState(STATE1_NAME, false);
     const s2: AsyncState = stateMachine.createState(STATE2_NAME, false);
 

@@ -119,9 +119,7 @@ function _collect(graph: IGraph): { nodes: IGraphState[]; edges: IEdge[] } {
 
   for (const state of graph.states.values()) {
     for (const [key, transition] of state.transitions) {
-      // Local transition keys are "<state id>:<trigger id>"; show only the trigger part.
-      const label = key.startsWith(`${state.id}:`) ? key.slice(state.id.length + 1) : key;
-      edges.push({ from: state, to: transition.targetState, label, global: false });
+      edges.push({ from: state, to: transition.targetState, label: key, global: false });
     }
   }
 
@@ -154,8 +152,14 @@ export function toMermaid(graph: IGraph, startState?: IGraphState): string {
   const alias = (state: IGraphState): string => {
     return `s${nodes.indexOf(state)}`;
   };
+  // Ids are free-form, so characters that are Mermaid syntax are written as entity codes.
   const escape = (text: string): string => {
-    return text.replace(/"/g, '#quot;');
+    return text
+      .replace(/[#:;]/g, (character: string): string => {
+        return `#${character.charCodeAt(0)};`;
+      })
+      .replace(/"/g, '#quot;')
+      .replace(/\s+/g, ' ');
   };
 
   const lines: string[] = ['stateDiagram-v2'];

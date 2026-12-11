@@ -4,6 +4,46 @@ All notable changes to `@edium/fsm` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [5.0.0] - 2026-12-11
+
+A simplicity release. Through 4.1 the library had two ways to do several things: the original default, and a better one you had to ask for. 5.0 keeps only the better one, with no compatibility
+settings. See **[Breaking changes from 4.1.0](README.md#breaking-changes-from-410)** for how to upgrade.
+
+### Breaking changes
+
+- **State ids are exactly what you write.** `createState('Choosing tile')` has the id
+  `'Choosing tile'`, not `'choosing-tile'`. Rewriting ids meant that comparing against the string
+  you wrote was silently false, that rewording a label changed its id, and that different names
+  could collide. `{ id }` still sets an id that differs from the name. `getStateById()` matches
+  exactly.
+- **Trigger ids are exactly what you write.** `'pickTile'`, `'pick-tile'` and `'Pick Tile'` are
+  three different triggers.
+- **A plain `trigger(id)` falls back to the global transition** when the current state has no
+  transition of its own for `id`. `canTrigger()` follows the same rule. The `globalFallback` option
+  is gone.
+- **The boolean `sendGlobal` argument is gone** from `trigger()`, `triggerInternal()` and
+  `canTrigger()`. You rarely need it now; `{ global: true }` skips the state's own transition and
+  forces the global one.
+- **Constructors take `(name, { context, entryAction, exitAction })`.** The positional context and
+  actions are gone. Unknown options and the old argument forms throw, so plain JavaScript callers
+  find out too.
+- **`state.transitions` is keyed by the plain trigger id** (`'go'`, not `'my-state:go'`).
+  `getTransition()`, `transition.triggerId` and `StateMachineError.trigger` use the plain id too, and
+  are typed with the machine's trigger ids.
+- **A duplicate global transition throws** `Global transition exists`, as a duplicate local one
+  already did. Before, the last one silently won.
+- **Removed:** `machine.id` (use `machine.name`), the `warnOnIdChange` option and its warning, and
+  the `IMachineOptions` and `TTriggerOptions` types.
+
+### Fixed
+
+- `start()` accepted another machine's state if the two machines had a state with the same id.
+- `addState()` accepted a state constructed for another machine.
+- Sync: `reset(true)` called from an action that then raised a trigger ran the trigger before the
+  restart, and threw `Cannot trigger if the machine has not started`.
+- An empty state name is now rejected, as an empty `id` already was.
+- `toMermaid()` escapes `#`, `:` and `;`, and puts multi-line names on one line.
+
 ## [4.1.0] - 2026-11-16
 
 A usability release based on feedback from using 4.0 in a rules engine and a UI interaction
@@ -160,6 +200,7 @@ The synchronous API is unchanged from 2.x.
 
 See the [git history](https://github.com/splayfee/fsm/commits/main).
 
+[5.0.0]: https://github.com/splayfee/fsm/compare/v4.1.0...v5.0.0
 [4.1.0]: https://github.com/splayfee/fsm/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/splayfee/fsm/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/splayfee/fsm/compare/v2.1.5...v3.0.0

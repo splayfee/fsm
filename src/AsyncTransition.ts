@@ -23,7 +23,7 @@ export default class AsyncTransition<
    * @param options Optional transition options, such as `reenter`.
    */
   public constructor(
-    triggerId: string,
+    triggerId: TTriggerId,
     targetState: AsyncState<TContext, TStateId, TTriggerId>,
     options: ITransitionOptions = {}
   ) {
@@ -32,9 +32,9 @@ export default class AsyncTransition<
     this._reenter = options.reenter ?? false;
   }
 
-  private _triggerId: string;
-  /** A unique identifier for the trigger. */
-  public get triggerId(): string {
+  private _triggerId: TTriggerId;
+  /** The trigger id that fires this transition, exactly as registered. */
+  public get triggerId(): TTriggerId {
     return this._triggerId;
   }
 
